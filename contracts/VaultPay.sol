@@ -70,22 +70,51 @@ contract VaultPay is ReentrancyGuard {
         uint64 deadline,
         bytes32 memoHash
     ) external nonReentrant returns (uint256 paymentId) {
-        // TODO: implement
-        revert("TODO: createPayment");
+        if (recipient == address(0)) revert ZeroAddress();
+        if (amount == 0) revert ZeroAmount();
+        if (deadline <= block.timestamp) revert InvalidDeadline();
+
+        paymentId = nextPaymentId++;
+        payments[paymentId] = Payment({
+            payer: msg.sender,
+            recipient: recipient,
+            amount: amount,
+            createdAt: uint64(block.timestamp),
+            deadline: deadline,
+            status: PaymentStatus.Created,
+            memoHash: memoHash
+        });
+
+        token.safeTransferFrom(msg.sender, address(this), amount);
+
+        emit PaymentCreated(paymentId, msg.sender, recipient, amount, deadline, memoHash);
     }
 
     /// @notice Claim an active payment.
     /// @dev Only the intended recipient should be able to claim.
     function claimPayment(uint256 paymentId) external nonReentrant {
-        // TODO: implement
-        revert("TODO: claimPayment");
+        Payment storage payment = payments[paymentId];
+        if (payment.status != PaymentStatus.Created) revert PaymentNotActive();
+        if (msg.sender != payment.recipient) revert NotRecipient();
+
+        payment.status = PaymentStatus.Claimed;
+        token.safeTransfer(payment.recipient, payment.amount);
+
+        emit PaymentClaimed(paymentId, payment.recipient, payment.amount);
     }
 
     /// @notice Cancel an expired active payment and refund payer.
     /// @dev Only the original payer should be able to cancel after deadline.
     function cancelPayment(uint256 paymentId) external nonReentrant {
-        // TODO: implement
-        revert("TODO: cancelPayment");
+        Payment storage payment = payments[paymentId];
+        if (payment.status != PaymentStatus.Created) revert PaymentNotActive();
+        if (msg.sender != payment.payer) revert NotPayer();
+        if (block.timestamp <= payment.deadline) revert PaymentNotExpired();
+
+        payment.status = PaymentStatus.Cancelled;
+        token.safeTransfer(payment.payer, payment.amount);
+
+        emit PaymentCancelled(paymentId, payment.payer, payment.amount);
     }
 
     function getPayment(uint256 paymentId) external view returns (Payment memory) {
